@@ -13,11 +13,20 @@
     },
 
     "plugins": [
+      "expo-router",
       [
         "expo-splash-screen",
         {
           "image": "./assets/splash.png",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#000000"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow $(PRODUCT_NAME) to take receipt, bill, and income photos.",
+          "barcodeScannerEnabled": false,
+          "recordAudioAndroid": false
         }
       ]
     ],
