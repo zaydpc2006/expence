@@ -1,101 +1,99 @@
-import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { ProfileAvatar } from '../components/ProfileAvatar';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useFocusEffect, router } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { deleteTransaction, formatAmount, getTransactions, type LedgerTransaction } from '../../utils/ledger';
 
-const purple = '#8e60fe';
-
-function ActionButton({ icon, label }: { icon: string; label: string }) {
-  return (
-    <Pressable className="h-[104px] flex-1 items-center justify-center rounded-[22px] bg-surface">
-      <View className="mb-2 h-10 w-10 items-center justify-center rounded-full bg-surface-raised">
-        <MaterialCommunityIcons name={icon as never} size={27} color={purple} />
-      </View>
-      <Text className="text-sm font-medium text-copy">{label}</Text>
-    </Pressable>
-  );
-}
+type Filter = 'all' | 'expense' | 'income';
 
 export default function TransactionsPage() {
+  const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    setTransactions(await getTransactions());
+    setLoading(false);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh]),
+  );
+
+  const visibleTransactions = useMemo(
+    () => transactions.filter((item) => filter === 'all' || item.kind === filter),
+    [transactions, filter],
+  );
+
+  async function remove(id: string) {
+    await deleteTransaction(id);
+    await refresh();
+  }
+
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-plum">
-      <ScrollView className="flex-1 bg-ink" contentContainerClassName="pb-4">
-        <View className="rounded-b-[30px] bg-plum px-5 pb-5 pt-2">
-          <View className="mb-6 flex-row items-center justify-between">
-            <View className="flex-row items-center">
-              <ProfileAvatar />
-              <View>
-                <Text className="text-base text-copy/80">Hello 👋</Text>
-                <Text className="text-xl font-bold text-copy">Esther</Text>
-              </View>
-            </View>
-            <Pressable className="h-10 w-10 items-center justify-center rounded-full bg-paper/15">
-              <Ionicons name="notifications" size={25} color="white" />
-              <View className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#ff6e9e]" />
+      <ScrollView className="flex-1 bg-ink" contentContainerClassName="pb-8">
+        <View className="rounded-b-[30px] bg-plum px-5 pb-6 pt-5">
+          <Text className="text-sm font-medium text-copy/80">Your money activity</Text>
+          <Text className="mt-2 text-3xl font-bold text-copy">Transactions</Text>
+          <Text className="mt-2 text-sm text-copy/80">{transactions.length} saved records</Text>
+        </View>
+
+        <View className="mt-5 flex-row gap-2 px-4">
+          {(['all', 'expense', 'income'] as const).map((value) => (
+            <Pressable
+              key={value}
+              onPress={() => setFilter(value)}
+              className={`rounded-full px-5 py-3 ${filter === value ? 'bg-plum' : 'bg-surface'}`}
+            >
+              <Text className="font-semibold capitalize text-copy">
+                {value === 'all' ? 'All' : value === 'expense' ? 'Expenses' : 'Income'}
+              </Text>
             </Pressable>
-          </View>
-          <Text className="text-base text-copy/80">Your Plum Value</Text>
-          <View className="mt-1 flex-row items-center">
-            <Text className="mr-3 text-[46px] font-bold leading-[54px] tracking-tight text-copy">$142.83</Text>
-            <View className="rounded-full bg-paper/15 px-3 py-2">
-              <Text className="text-sm text-copy/90">$0 Available</Text>
-            </View>
-          </View>
+          ))}
         </View>
 
-        <View className="mx-2 mt-2 flex-row items-center rounded-[24px] bg-surface px-4 py-4">
-          <View className="mr-3 h-11 w-11 items-center justify-center rounded-full bg-surface-raised">
-            <MaterialCommunityIcons name="cash-multiple" size={27} color={purple} />
+        {loading ? (
+          <ActivityIndicator color="#8e60fe" className="mt-12" />
+        ) : visibleTransactions.length === 0 ? (
+          <View className="mx-4 mt-10 items-center rounded-[26px] bg-surface px-6 py-10">
+            <Feather name="inbox" size={34} color="#8e60fe" />
+            <Text className="mt-4 text-lg font-semibold text-copy">No transactions yet</Text>
+            <Text className="mt-2 text-center text-sm leading-5 text-[#9a9a9a]">
+              Add an expense or income from the purple plus button.
+            </Text>
           </View>
-          <View className="flex-1">
-            <Text className="text-lg font-semibold text-copy">Pocket</Text>
-            <Text className="mt-0.5 text-sm text-copy/50">Easy Access</Text>
-          </View>
-          <Text className="text-lg font-bold text-copy">$20.55</Text>
-        </View>
-
-        <View className="mx-2 mt-2 flex-row gap-2">
-          <ActionButton icon="plus" label="Deposit" />
-          <ActionButton icon="minus" label="Withdraw" />
-          <ActionButton icon="fire" label="Brain" />
-          <ActionButton icon="view-grid" label="Splitter" />
-        </View>
-
-        <View className="mx-2 mt-2 flex-row gap-2">
-          <View className="h-[150px] flex-1 justify-between rounded-[24px] bg-plum-light p-4">
-            <View className="flex-row items-start justify-between">
-              <Ionicons name="flame" size={20} color="white" />
-              <View className="rounded-full bg-paper px-2.5 py-1">
-                <Text className="text-xs font-semibold text-ink">New</Text>
+        ) : (
+          <View className="mt-4 gap-2 px-3">
+            {visibleTransactions.map((item) => (
+              <View key={item.id} className="flex-row items-center rounded-[22px] bg-surface px-4 py-4">
+                <View className="mr-3 h-11 w-11 items-center justify-center rounded-full bg-surface-raised">
+                  <Feather name={item.kind === 'income' ? 'arrow-down-left' : 'arrow-up-right'} size={21} color="#8e60fe" />
+                </View>
+                <Pressable
+                  onPress={() => router.push({ pathname: '/amount', params: { edit: item.id, type: item.kind } })}
+                  className="flex-1"
+                >
+                  <Text numberOfLines={1} className="text-base font-semibold text-copy">{item.title}</Text>
+                  <Text className="mt-1 text-xs text-[#9a9a9a]">
+                    {item.category} · {new Date(item.date).toLocaleDateString()}
+                  </Text>
+                </Pressable>
+                <View className="ml-2 items-end">
+                  <Text className={`text-base font-bold ${item.kind === 'income' ? 'text-plum-light' : 'text-copy'}`}>
+                    {item.kind === 'income' ? '+' : '−'}{formatAmount(item.amount, item.currency)}
+                  </Text>
+                  <Pressable onPress={() => remove(item.id)} accessibilityLabel={`Delete ${item.title}`} className="mt-2 p-1">
+                    <Feather name="trash-2" size={16} color="#9a9a9a" />
+                  </Pressable>
+                </View>
               </View>
-            </View>
-            <View>
-              <Text className="text-base font-medium text-copy">Cash ISA</Text>
-              <Text className="mt-1 text-[24px] font-bold leading-8 text-copy">5.17% AER</Text>
-              <Text className="mt-1 text-xs text-copy/70">Tax-free savings</Text>
-            </View>
+            ))}
           </View>
-          <View className="h-[150px] flex-1 justify-between rounded-[24px] bg-paper p-4">
-            <Ionicons name="flame" size={20} color="#000000" />
-            <View>
-              <Text className="text-base font-medium text-ink">Plum Interest</Text>
-              <Text className="mt-1 text-[24px] font-bold leading-8 text-ink">8.11%</Text>
-              <Text className="mt-1 text-xs text-muted">Variable Annual rate</Text>
-            </View>
-          </View>
-        </View>
-
-        <Text className="mx-4 mb-2 mt-4 text-lg font-semibold text-copy">Get Started</Text>
-        <Pressable className="mx-2 flex-row items-center rounded-[24px] bg-surface px-4 py-5">
-          <View className="mr-3 h-10 w-10 items-center justify-center rounded-full bg-surface-raised">
-            <MaterialCommunityIcons name="medal-outline" size={25} color={purple} />
-          </View>
-          <View className="flex-1">
-            <Text className="text-lg font-semibold text-copy">1P Challenge</Text>
-            <Text className="mt-1 text-sm text-copy/50">Set aside $667 in a year</Text>
-          </View>
-          <Feather name="chevron-right" size={22} color="white" />
-        </Pressable>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

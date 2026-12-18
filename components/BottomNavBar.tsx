@@ -45,6 +45,8 @@ export function BottomNavBar({ state, navigation, insets }: BottomTabBarProps) {
   const activeTab = state.routes[state.index].name;
   const [menuOpen, setMenuOpen] = useState(false);
   const quickActions = [
+    { type: 'expense', label: 'Add expense', icon: 'remove-circle-outline' },
+    { type: 'income', label: 'Add income manually', icon: 'add-circle-outline' },
     { type: 'receipt', label: 'Scan receipt', icon: 'receipt-outline' },
     { type: 'bill', label: 'Scan a bill', icon: 'document-text-outline' },
     { type: 'income', label: 'Add income', icon: 'cash-outline' },
@@ -56,11 +58,15 @@ export function BottomNavBar({ state, navigation, insets }: BottomTabBarProps) {
         <View className="absolute bottom-[100px] left-0 right-0 z-50 items-center gap-3">
           {quickActions.map((action) => (
             <Pressable
-              key={action.type}
+              key={action.label}
               accessibilityRole="button"
               onPress={() => {
                 setMenuOpen(false);
-                router.push({ pathname: '/camera', params: { type: action.type } });
+                if (action.type === 'expense' || action.type === 'income') {
+                  router.push({ pathname: '/amount', params: { type: action.type } });
+                } else {
+                  router.push({ pathname: '/camera', params: { type: action.type } });
+                }
               }}
               className="flex-row items-center gap-3 rounded-full border border-plum/50 bg-surface px-5 py-3 shadow-xl"
             >
@@ -72,7 +78,7 @@ export function BottomNavBar({ state, navigation, insets }: BottomTabBarProps) {
       )}
       <View className="h-[92px] w-full flex-row items-center bg-ink">
         <NavItem
-          label="Home"
+          label="Overview"
           active={activeTab === 'home'}
           onPress={() => navigation.navigate('home')}
         >
@@ -99,12 +105,12 @@ export function BottomNavBar({ state, navigation, insets }: BottomTabBarProps) {
           </View>
         </Pressable>
 
-        <NavItem label="Inbox">
-          <Ionicons name="mail-outline" size={22} color="white" />
+        <NavItem label="Wallets" onPress={() => router.push('/pages/wallets')}>
+          <Ionicons name="wallet-outline" size={22} color="white" />
         </NavItem>
 
-        <NavItem label="Profile">
-          <Ionicons name="person-circle-outline" size={22} color="white" />
+        <NavItem label="Budgets" onPress={() => router.push('/pages/budgets')}>
+          <Ionicons name="pie-chart-outline" size={22} color="white" />
         </NavItem>
       </View>
     </View>

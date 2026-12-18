@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { BottomNavBar } from '../components/BottomNavBar';
+import { BottomNavBar } from '../../components/BottomNavBar';
 
 const tabScreenOptions = {
   headerShown: false,
@@ -18,6 +18,11 @@ export default function PagesLayout() {
     >
       <Tabs.Screen name="home" />
       <Tabs.Screen name="transactions" />
+      <Tabs.Screen name="wallets" options={{ href: null }} />
+      <Tabs.Screen name="budgets" options={{ href: null }} />
+      <Tabs.Screen name="recurring" options={{ href: null }} />
+      <Tabs.Screen name="salary" options={{ href: null }} />
+      <Tabs.Screen name="profile" options={{ href: null }} />
     </Tabs>
   );
 }

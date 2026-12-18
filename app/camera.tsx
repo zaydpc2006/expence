@@ -1,25 +1,114 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useRef, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { extractAmount, extractTitle, type ScanType } from '../utils/extractAmount';
 
 const purple = '#8e60fe';
+const OCR_SPACE_API_KEY = process.env.EXPO_PUBLIC_OCR_SPACE_API_KEY || 'helloworld';
+
+type OcrSpaceResponse = {
+  IsErroredOnProcessing?: boolean;
+  ErrorMessage?: string | string[];
+  ErrorDetails?: string;
+  ParsedResults?: Array<{
+    ParsedText?: string;
+    ErrorMessage?: string;
+    ErrorDetails?: string;
+  }>;
+};
+
+async function recognizeImage(base64: string) {
+  const body = new FormData();
+  body.append('base64Image', `data:image/jpeg;base64,${base64}`);
+  body.append('language', 'eng');
+  body.append('OCREngine', '2');
+  body.append('isOverlayRequired', 'false');
+
+  const response = await fetch('https://api.ocr.space/parse/image', {
+    method: 'POST',
+    headers: { apikey: OCR_SPACE_API_KEY },
+    body,
+  });
+
+  const result = (await response.json()) as OcrSpaceResponse;
+  const parseError = result.ParsedResults?.find((page) => page.ErrorMessage || page.ErrorDetails);
+  if (!response.ok || result.IsErroredOnProcessing) {
+    const reason = Array.isArray(result.ErrorMessage) ? result.ErrorMessage.join(' ') : result.ErrorMessage;
+    throw new Error(reason || result.ErrorDetails || 'OCR service could not read this image.');
+  }
+  if (parseError) {
+    throw new Error(parseError.ErrorMessage || parseError.ErrorDetails || 'OCR service could not read this image.');
+  }
+
+  return result.ParsedResults?.map((page) => page.ParsedText ?? '').join('\n').trim() ?? '';
+}
+
+async function prepareScanImage(uri: string) {
+  let prepared = await ImageManipulator.manipulateAsync(
+    uri,
+    [{ resize: { width: 1600 } }],
+    { compress: 0.65, format: ImageManipulator.SaveFormat.JPEG, base64: true },
+  );
+
+  if ((prepared.base64?.length ?? 0) * 0.75 > 850_000) {
+    prepared = await ImageManipulator.manipulateAsync(
+      uri,
+      [{ resize: { width: 1200 } }],
+      { compress: 0.45, format: ImageManipulator.SaveFormat.JPEG, base64: true },
+    );
+  }
+
+  if (!prepared.base64 || prepared.base64.length * 0.75 > 950_000) {
+    throw new Error('This photo is still too large for the free OCR service. Move closer and scan again.');
+  }
+
+  return prepared.base64;
+}
 
 export default function CameraPage() {
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraReady, setCameraReady] = useState(false);
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [processing, setProcessing] = useState(false);
   const { type } = useLocalSearchParams<{ type?: string }>();
 
-  const title = type === 'bill' ? 'Scan a bill' : type === 'income' ? 'Add income' : 'Scan receipt';
+  const scanType: ScanType = type === 'bill' || type === 'income' ? type : 'receipt';
+  const title = scanType === 'bill' ? 'Scan a bill' : scanType === 'income' ? 'Add income' : 'Scan receipt';
 
   async function takePicture() {
-    if (!cameraReady || !cameraRef.current) return;
-    const photo = await cameraRef.current.takePictureAsync({ quality: 0.85 });
-    if (photo?.uri) setPhotoUri(photo.uri);
+    if (!cameraReady || !cameraRef.current || processing) return;
+    setProcessing(true);
+
+    try {
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.85 });
+      if (!photo?.uri) throw new Error('Camera did not return an image.');
+
+      const base64 = await prepareScanImage(photo.uri);
+      const recognizedText = await recognizeImage(base64);
+      const amount = extractAmount(recognizedText, scanType);
+      const title = extractTitle(recognizedText);
+      router.replace({
+        pathname: '/amount',
+        params: {
+          type: scanType,
+          title: title ?? '',
+          amount: amount ?? '',
+          noText: recognizedText ? '0' : '1',
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'OCR could not process this photo.';
+      router.replace({
+        pathname: '/amount',
+        params: { type: scanType, amount: '', ocrError: 'read', ocrMessage: message.slice(0, 180) },
+      });
+    } finally {
+      setProcessing(false);
+    }
   }
 
   if (!permission?.granted) {
@@ -45,17 +134,13 @@ export default function CameraPage() {
 
   return (
     <View className="flex-1 bg-ink">
-      {!photoUri ? (
-        <CameraView
-          ref={cameraRef}
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          mode="picture"
-          onCameraReady={() => setCameraReady(true)}
-        />
-      ) : (
-        <Image source={{ uri: photoUri }} resizeMode="cover" style={StyleSheet.absoluteFill} />
-      )}
+      <CameraView
+        ref={cameraRef}
+        style={StyleSheet.absoluteFill}
+        facing="back"
+        mode="picture"
+        onCameraReady={() => setCameraReady(true)}
+      />
 
       <SafeAreaView edges={['top', 'bottom']} className="flex-1 justify-between bg-transparent">
         <View className="flex-row items-center px-5 pt-3">
@@ -70,29 +155,20 @@ export default function CameraPage() {
           <Text className="ml-4 text-lg font-semibold text-copy">{title}</Text>
         </View>
 
-        {photoUri ? (
-          <View className="flex-row items-center justify-center gap-8 bg-black/65 px-6 py-6">
-            <Pressable onPress={() => setPhotoUri(null)} className="rounded-full px-7 py-4">
-              <Text className="text-base font-semibold text-copy">Retake</Text>
-            </Pressable>
-            <Pressable onPress={() => router.back()} className="rounded-full bg-plum px-8 py-4">
-              <Text className="text-base font-semibold text-copy">Done</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View className="items-center bg-black/55 px-6 pb-6 pt-5">
-            <Text className="mb-5 text-sm font-medium text-copy">Frame it, then tap to take a photo</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Take photo"
-              disabled={!cameraReady}
-              onPress={takePicture}
-              className={`h-[82px] w-[82px] items-center justify-center rounded-full border-[5px] border-white ${cameraReady ? 'bg-plum' : 'bg-plum/50'}`}
-            >
-              <Ionicons name="camera" size={36} color="white" />
-            </Pressable>
-          </View>
-        )}
+        <View className="items-center bg-black/55 px-6 pb-6 pt-5">
+          <Text className="mb-5 text-sm font-medium text-copy">
+            {processing ? 'Reading the amount on your document…' : 'Frame it, then tap to scan'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Take photo and read amount"
+            disabled={!cameraReady || processing}
+            onPress={takePicture}
+            className={`h-[82px] w-[82px] items-center justify-center rounded-full border-[5px] border-white ${cameraReady && !processing ? 'bg-plum' : 'bg-plum/50'}`}
+          >
+            {processing ? <ActivityIndicator color="white" /> : <Ionicons name="camera" size={36} color="white" />}
+          </Pressable>
+        </View>
       </SafeAreaView>
     </View>
   );

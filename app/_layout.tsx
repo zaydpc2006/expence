@@ -1,6 +1,6 @@
 import '../global.css';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
+import { StatusBar } from 'react-native';
 
 const rootScreenOptions = {
   headerShown: false,
@@ -12,7 +12,7 @@ export default function RootLayout() {
   return (
     <>
       <Stack screenOptions={rootScreenOptions} />
-      <StatusBar style="light" />
+      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
     </>
   );
 }
