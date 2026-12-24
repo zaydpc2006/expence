@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { ChoiceChips, DeleteButton, FeaturePage, FormInput, PrimaryButton } from '../../components/FeaturePage';
 import { deleteRecurringPayment, getRecurringPayments, saveRecurringPayment, type RecurringPayment } from '../../utils/finance';
@@ -13,7 +13,7 @@ export default function RecurringPage() {
   const refresh = useCallback(async () => setItems(await getRecurringPayments()), []);
   useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
   async function add() { const value = Number(amount); const day = Math.max(1, Math.min(31, Math.round(Number(dueDay)))); if (!title.trim() || !Number.isFinite(value) || value <= 0) return; await saveRecurringPayment({ title: title.trim(), amount: value, dueDay: Number.isFinite(day) ? day : 1, category, currency, frequency }); setTitle(''); setAmount(''); await refresh(); }
-  async function remove(id: string) { await deleteRecurringPayment(id); await refresh(); }
+  async function remove(id: string) { const item = items.find((payment) => payment.id === id); if (!item) return; Alert.alert('Delete recurring payment?', `Remove ${item.title} from scheduled payments?`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete payment', style: 'destructive', onPress: () => { void deleteRecurringPayment(id).then(refresh); } }]); }
   return <FeaturePage title="Recurring payments" subtitle="Keep rent, bills and subscriptions visible before they are due.">
     {items.length === 0 && <View className="mb-4 rounded-2xl bg-surface p-4"><Text className="text-copy/60">Your scheduled payments will appear here.</Text></View>}
     {items.map((item) => <View key={item.id} className="mb-2 flex-row items-center rounded-[22px] bg-surface p-4"><View className="mr-3 h-10 w-10 items-center justify-center rounded-full bg-plum/20"><Text className="font-bold text-plum-light">{item.dueDay}</Text></View><View className="flex-1"><Text className="font-bold text-copy">{item.title}</Text><Text className="mt-1 text-xs text-copy/50">{item.category} · due day {item.dueDay} · {item.frequency.toLowerCase()}</Text></View><View className="items-end"><Text className="font-bold text-copy">{formatAmount(item.amount, item.currency)}</Text><DeleteButton onPress={() => remove(item.id)} /></View></View>)}

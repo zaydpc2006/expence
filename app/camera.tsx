@@ -1,14 +1,16 @@
+import { useAppearance } from '../utils/appearance';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImageManipulator from 'expo-image-manipulator';
+import NetInfo from '@react-native-community/netinfo';
+import TextRecognition from '@react-native-ml-kit/text-recognition';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { extractAmount, extractTitle, type ScanType } from '../utils/extractAmount';
 
-const purple = '#8e60fe';
-const OCR_SPACE_API_KEY = process.env.EXPO_PUBLIC_OCR_SPACE_API_KEY || 'helloworld';
+const OCR_SPACE_API_KEY = process.env.EXPO_PUBLIC_OCR_SPACE_API_KEY;
 
 type OcrSpaceResponse = {
   IsErroredOnProcessing?: boolean;
@@ -22,6 +24,9 @@ type OcrSpaceResponse = {
 };
 
 async function recognizeImage(base64: string) {
+  if (!OCR_SPACE_API_KEY) throw new Error('OCR is not configured. Add EXPO_PUBLIC_OCR_SPACE_API_KEY to .env and restart Expo.');
+  const network = await NetInfo.fetch();
+  if (network.isInternetReachable === false) throw new Error('You are offline. Receipt scanning needs internet; you can still add the transaction manually.');
   const body = new FormData();
   body.append('base64Image', `data:image/jpeg;base64,${base64}`);
   body.append('language', 'eng');
@@ -70,6 +75,7 @@ async function prepareScanImage(uri: string) {
 }
 
 export default function CameraPage() {
+  const { accentColor } = useAppearance();
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraReady, setCameraReady] = useState(false);
@@ -87,8 +93,18 @@ export default function CameraPage() {
       const photo = await cameraRef.current.takePictureAsync({ quality: 0.85 });
       if (!photo?.uri) throw new Error('Camera did not return an image.');
 
-      const base64 = await prepareScanImage(photo.uri);
-      const recognizedText = await recognizeImage(base64);
+      let recognizedText = '';
+      try {
+        const result = await TextRecognition.recognize(photo.uri);
+        recognizedText = result.text.trim();
+      } catch (localError) {
+        const network = await NetInfo.fetch();
+        if (network.isInternetReachable === false) throw new Error('On-device OCR could not read this photo, and you are offline. Try brighter light or enter the amount manually.');
+        const base64 = await prepareScanImage(photo.uri);
+        recognizedText = await recognizeImage(base64);
+        if (!recognizedText && localError instanceof Error) throw new Error(`On-device and online OCR could not read this image. ${localError.message}`);
+      }
+      if (!recognizedText) throw new Error('Could not read text in this photo. Try a closer, well-lit scan or enter the amount manually.');
       const amount = extractAmount(recognizedText, scanType);
       const title = extractTitle(recognizedText);
       router.replace({
@@ -114,7 +130,7 @@ export default function CameraPage() {
   if (!permission?.granted) {
     return (
       <SafeAreaView edges={['top', 'bottom']} className="flex-1 items-center justify-center bg-ink px-8">
-        <Ionicons name="camera-outline" size={44} color={purple} />
+        <Ionicons name="camera-outline" size={44} color={accentColor} />
         <Text className="mt-5 text-center text-xl font-bold text-copy">Camera access needed</Text>
         <Text className="mt-2 text-center text-sm leading-5 text-copy/70">
           Allow camera access to take a photo for {title.toLowerCase()}.

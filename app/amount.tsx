@@ -1,13 +1,17 @@
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ScanType } from '../utils/extractAmount';
 import { createTransaction, getTransactions, updateTransaction, type CurrencyCode, type LedgerTransaction } from '../utils/ledger';
-import { applySalaryDistribution, getOrCreateSalaryWallet, getWallets, type Wallet } from '../utils/finance';
+import { getOrCreateSalaryWallet, getWallets, type Wallet } from '../utils/finance';
+import { useAppearance } from '../utils/appearance';
+import { assessWalletSpending, type SpendingAssessment } from '../utils/walletSpending';
+import { WalletOverdraftModal } from '../components/WalletOverdraftModal';
 
 export default function AmountPage() {
+  const { accentColor } = useAppearance();
   const params = useLocalSearchParams<{
     type?: string;
     title?: string;
@@ -26,6 +30,8 @@ export default function AmountPage() {
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [wallet, setWallet] = useState('Everyday');
   const [saving, setSaving] = useState(false);
+  const [warning, setWarning] = useState<SpendingAssessment | null>(null);
+  const [overdraft, setOverdraft] = useState<string | null>(null);
 
   const kind: LedgerTransaction['kind'] = params.type === 'income' ? 'income' : 'expense';
   const isSalary = kind === 'income' && category === 'Salary';
@@ -66,10 +72,22 @@ export default function AmountPage() {
     setAmount(normalized);
   }
 
-  async function saveTransaction() {
+  useEffect(() => {
+    let active = true;
+    const value = Number(amount);
+    if (kind !== 'expense' || !wallet || !Number.isFinite(value) || value <= 0 ||
+      (existing && existing.amount === value && existing.wallet === wallet && existing.currency === currency)) { setWarning(null); return; }
+    void getTransactions().then((items) => assessWalletSpending({ wallet, currency, amount: value }, items, existing?.id))
+      .then((result) => { if (active) setWarning(result.level === 'ok' ? null : result); })
+      .catch(() => { if (active) setWarning(null); });
+    return () => { active = false; };
+  }, [amount, wallet, currency, kind, existing]);
+
+  async function saveTransaction(allowOverdraft = false) {
     const numericAmount = Number(amount);
     if (!title.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0 || saving) return;
     setSaving(true);
+    try {
     const salaryWallet = isSalary ? await getOrCreateSalaryWallet(currency) : null;
     const data = {
       title: title.trim(),
@@ -80,17 +98,21 @@ export default function AmountPage() {
       wallet: salaryWallet?.name ?? wallet,
       ...(existing ? { id: existing.id, date: existing.date } : {}),
     };
-
-    let saved: LedgerTransaction;
-    if (existing) {
-      saved = data as LedgerTransaction;
-      await updateTransaction(saved);
-    } else {
-      saved = await createTransaction(data);
+    if (kind === 'expense' && (!existing || existing.amount !== numericAmount || existing.wallet !== wallet || existing.currency !== currency)) {
+      const assessment = await assessWalletSpending(data, await getTransactions(), existing?.id);
+      if (assessment.level === 'empty') { Alert.alert('Wallet is empty', assessment.message); return; }
+      if (assessment.level === 'overdraw' && !allowOverdraft) { setOverdraft(assessment.message); return; }
     }
-    if (isSalary) await applySalaryDistribution({ id: saved.id, date: saved.date, amount: numericAmount, currency });
-    setSaving(false);
+
+    if (existing) {
+      await updateTransaction(data as LedgerTransaction, { allowOverdraft });
+    } else {
+      await createTransaction(data, { allowOverdraft });
+    }
     router.replace('/pages/transactions');
+    } catch (error) {
+      Alert.alert('Couldn’t save transaction', error instanceof Error ? error.message : 'Please try again.');
+    } finally { setSaving(false); }
   }
 
   return (
@@ -99,6 +121,7 @@ export default function AmountPage() {
         className="flex-1"
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
         <View className="flex-1 px-6">
           <Pressable
             accessibilityRole="button"
@@ -106,7 +129,7 @@ export default function AmountPage() {
             onPress={() => router.back()}
             className="mt-3 h-12 w-12 items-center justify-center rounded-full bg-surface"
           >
-            <Feather name="arrow-left" size={24} color="white" />
+            <Feather name="arrow-left" size={24} color="#999999" />
           </Pressable>
 
           <View className="mt-12">
@@ -123,14 +146,14 @@ export default function AmountPage() {
               keyboardType="default"
               placeholder={scanType === 'income' ? 'Employer or income source' : 'Store or bill name'}
               placeholderTextColor="#777777"
-              selectionColor="#8e60fe"
-              className="mt-2 border-b border-white/20 py-3 text-lg font-semibold text-copy"
+              selectionColor={accentColor}
+              className="mt-2 border-b border-copy/20 py-3 text-lg font-semibold text-copy"
               returnKeyType="next"
             />
 
             <Text className="mt-5 text-sm font-medium text-[#9a9a9a]">Total amount</Text>
-            <View className="mt-3 flex-row items-center border-b border-white/20 pb-3">
-              <Text className="mr-3 text-3xl font-semibold text-copy">$</Text>
+            <View className="mt-3 flex-row items-center border-b border-copy/20 pb-3">
+              <Text className="mr-3 text-xl font-semibold text-copy">{currency}</Text>
               <TextInput
                 accessibilityLabel="Total amount"
                 value={amount}
@@ -139,7 +162,7 @@ export default function AmountPage() {
                 inputMode="decimal"
                 placeholder="0.00"
                 placeholderTextColor="#777777"
-                selectionColor="#8e60fe"
+                selectionColor={accentColor}
                 className="flex-1 py-2 text-4xl font-bold text-copy"
                 returnKeyType="done"
               />
@@ -150,10 +173,13 @@ export default function AmountPage() {
               {(['MAD', 'EUR', 'USD'] as const).map((code) => (
                 <Pressable
                   key={code}
-                  onPress={() => setCurrency(code)}
+                  onPress={() => {
+                    setCurrency(code);
+                    if (!wallets.some((item) => item.name === wallet && item.currency === code)) setWallet(wallets.find((item) => item.currency === code)?.name ?? '');
+                  }}
                   className={`rounded-full px-4 py-2 ${currency === code ? 'bg-plum' : 'bg-ink'}`}
                 >
-                  <Text className="font-semibold text-copy">{code}</Text>
+                  <Text className={`font-semibold ${currency === code ? "text-on-accent" : "text-copy"}`}>{code}</Text>
                 </Pressable>
               ))}
             </View>
@@ -165,7 +191,7 @@ export default function AmountPage() {
                   onPress={() => setCategory(item)}
                   className={`rounded-full px-4 py-2 ${category === item ? 'bg-plum' : 'bg-ink'}`}
                 >
-                  <Text className="font-medium text-copy">{item}</Text>
+                  <Text className={`font-medium ${category === item ? "text-on-accent" : "text-copy"}`}>{item}</Text>
                 </Pressable>
               ))}
             </View>
@@ -179,13 +205,16 @@ export default function AmountPage() {
               <>
                 <Text className="mb-2 mt-5 text-sm font-medium text-[#9a9a9a]">Wallet</Text>
                 <View className="flex-row flex-wrap gap-2">
-                  {wallets.map((item) => (
+                  {wallets.filter((item) => item.currency === currency).map((item) => (
                     <Pressable key={item.id} onPress={() => setWallet(item.name)} className={`rounded-full px-4 py-2 ${wallet === item.name ? 'bg-plum' : 'bg-ink'}`}>
-                      <Text className="font-medium text-copy">{item.name}</Text>
+                      <Text className={`font-medium ${wallet === item.name ? "text-on-accent" : "text-copy"}`}>{item.name}</Text>
                     </Pressable>
                   ))}
                   {wallets.length === 0 && <Text className="text-sm text-[#9a9a9a]">Add a wallet from Overview.</Text>}
                 </View>
+                {warning && <View className={`mt-3 rounded-xl p-3 ${warning.level === 'low' ? 'bg-[#f59e0b]/15' : 'bg-[#ef4444]/15'}`}>
+                  <Text className={warning.level === 'low' ? 'text-sm text-[#d97706]' : 'text-sm text-[#ef4444]'}>{warning.message}</Text>
+                </View>}
               </>
             )}
           </View>
@@ -193,15 +222,17 @@ export default function AmountPage() {
           <View className="mt-auto pb-4">
             <Pressable
               accessibilityRole="button"
-              onPress={saveTransaction}
-              disabled={!title.trim() || !amount || saving}
+              onPress={() => void saveTransaction()}
+              disabled={!title.trim() || !amount || saving || (kind === 'expense' && warning?.level === 'empty')}
               className="items-center justify-center rounded-full bg-plum py-5"
             >
-              <Text className="text-lg font-bold text-copy">{saving ? 'Saving…' : existing ? 'Update transaction' : 'Save transaction'}</Text>
+              <Text className="text-lg font-bold text-on-accent">{saving ? 'Saving…' : existing ? 'Update transaction' : 'Save transaction'}</Text>
             </Pressable>
           </View>
         </View>
+        </ScrollView>
       </KeyboardAvoidingView>
+      <WalletOverdraftModal message={overdraft} onCancel={() => setOverdraft(null)} onConfirm={() => { setOverdraft(null); void saveTransaction(true); }} />
     </SafeAreaView>
   );
 }

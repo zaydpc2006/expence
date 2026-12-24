@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "my-expo-app",
+    "name": "AVALTO",
     "slug": "my-expo-app",
     "scheme": "expanssapp",
     "version": "1.0.0",
@@ -15,8 +15,13 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash.png",
-          "backgroundColor": "#000000"
+          "image": "./assets/NOBG-LOGO.png",
+          "imageWidth": 200,
+          "backgroundColor": "#f4f3f8",
+          "dark": {
+            "image": "./assets/NOBG-LOGO.png",
+            "backgroundColor": "#000000"
+          }
         }
       ],
       [
@@ -27,11 +32,20 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-image"
+      "expo-image",
+      ["expo-speech-recognition", { "microphonePermission": "Allow $(PRODUCT_NAME) to use the microphone for chat dictation.", "speechRecognitionPermission": "Allow $(PRODUCT_NAME) to transcribe chat dictation." }],
+      "./plugins/withAndroidArchitectures",
+      [
+        "llama.rn",
+        {
+          "enableEntitlements": false,
+          "enableOpenCLAndHexagon": false
+        }
+      ]
     ],
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "icon": "./assets/APP-logo-icon.png",
+    "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -39,9 +53,10 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.asnovo.expanssapp",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/APP-logo-icon.png",
+        "backgroundColor": "#000000"
       }
     }
   }

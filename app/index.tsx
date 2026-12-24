@@ -1,49 +1,32 @@
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { useEffect, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { StartupScreen } from '../components/StartupScreen';
+import { useAppearance } from '../utils/appearance';
+import { getBudgets, getWallets } from '../utils/finance';
+import { getTransactions } from '../utils/ledger';
+import { getLocalProfile, isLocalSignedOut } from '../utils/localProfile';
+import { loadAssistantPreference } from '../utils/localAssistant';
 
 export default function OpeningScreen() {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const [logoReady, setLogoReady] = useState(false);
-
+  const { dark } = useAppearance();
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!logoReady) return;
-    const opening = Animated.sequence([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 350,
-        useNativeDriver: true,
-      }),
-      Animated.delay(750),
-      Animated.timing(opacity, {
-        toValue: 0,
-        duration: 350,
-        useNativeDriver: true,
-      }),
-    ]);
-
-    opening.start(({ finished }) => {
-      if (finished) router.replace('/pages/home');
-    });
-
-    return () => opening.stop();
-  }, [opacity, logoReady]);
-
-  return (
-    <View className="flex-1 items-center justify-center bg-ink">
-      <Animated.View style={{ opacity }}>
-        <View className="items-center">
-          <Text className="mb-5 text-2xl font-light tracking-wider text-copy">Powered by</Text>
-          <Image
-            accessibilityLabel="Aznovo"
-            source={require('../assets/AZNOVO.png')}
-            contentFit="contain"
-            style={{ width: 340, height: 110 }}
-            onLoad={() => setLogoReady(true)}
-          />
-        </View>
-      </Animated.View>
-    </View>
-  );
+    let active = true;
+    void (async () => {
+      try {
+        const [profile, transactions, budgets, wallets, , signedOut] = await Promise.all([
+          getLocalProfile(), getTransactions(), getBudgets(), getWallets(), loadAssistantPreference(), isLocalSignedOut(),
+        ]);
+        if (active) router.replace(signedOut ? '/login' : profile || transactions.length || budgets.length || wallets.some((wallet) => !wallet.protected) ? '/pages/home' : '/login');
+      } catch { if (active) setError(true); }
+    })();
+    return () => { active = false; };
+  }, [attempt]);
+  if (error) return <View className="flex-1 items-center justify-center bg-ink px-6">
+    <Text className="mb-4 text-center text-copy">Couldn’t load local data. Please try again.</Text>
+    <Pressable onPress={() => { setError(false); setAttempt((value) => value + 1); }} className="rounded-full bg-plum px-6 py-3"><Text className="font-semibold text-on-accent">Retry</Text></Pressable>
+  </View>;
+  return <StartupScreen dark={dark} />;
 }
